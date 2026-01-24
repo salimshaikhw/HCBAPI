@@ -45,6 +45,7 @@ public partial class ApplicationDbContext : DbContext
     public virtual DbSet<Zone> Zones { get; set; }
 
     public virtual DbSet<TownCscMapping> TownCscMappings { get; set; }
+    public virtual DbSet<CscLogin> CscLogins { get; set; } = default!;
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
@@ -353,6 +354,44 @@ public partial class ApplicationDbContext : DbContext
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_town_csc_mapping_csc")
                 .IsRequired(false);
+
+
+        });
+
+        modelBuilder.Entity<CscLogin>(entity =>
+        {
+            entity.HasKey(e => e.CscId).HasName("csclogin_pkey");
+
+            entity.ToTable("csclogin", "public");
+
+            entity.Property(e => e.CscId)
+                .HasMaxLength(100)
+                .HasColumnName("cscid");
+
+            entity.Property(e => e.MobileNo)
+                .HasMaxLength(12)
+                .HasColumnName("mobileno");
+
+            entity.Property(e => e.LoginId)
+                .HasMaxLength(100)
+                .HasColumnName("loginid");
+
+            entity.Property(e => e.Password)
+                .HasMaxLength(100)
+                .HasColumnName("password");
+
+            entity.Property(e => e.IsActive)
+                .HasColumnName("isactive");
+
+            entity.Property(e => e.IsFirstTimeUser)
+                .HasColumnName("isfirsttimeuser");
+
+            // Optional but recommended:
+            // 1) index to speed login lookups
+            entity.HasIndex(e => e.LoginId).HasDatabaseName("idx_csclogin_loginid");
+
+            // 2) enforce loginid == cscid at the DB level
+            entity.HasCheckConstraint("chk_csclogin_loginid_eq_cscid", "loginid = cscid");
         });
 
         OnModelCreatingPartial(modelBuilder);

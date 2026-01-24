@@ -280,7 +280,7 @@ namespace Panjab_HCB.Controllers
             [FromQuery] string? startDate = null,
             [FromQuery] string? endDate = null,
             [FromQuery] string? status = null,
-            [FromQuery] int maxRecords = 50000)
+            [FromQuery] int maxRecords = 200000)
         {
             try
             {
