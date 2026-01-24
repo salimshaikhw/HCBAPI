@@ -464,121 +464,22 @@ public class BookingsController : ControllerBase
                     Familyheadname = request.Familyheadname,
                     Contactnumber = request.FamilyContactnumber,
                     Townid = request.Townid,
-                    Voterid = request.FamilyheadVoterid
+                    Voterid = request.FamilyheadVoterid ?? string.Empty
                 };
 
                 _context.Families.Add(family);
                 isNewFamily = true;
                 _logger.LogInformation("New family prepared with ID: {FamilyId}, UID: {FamilyUid}", family.Id, familyUid);
-                // 2. Create Family Members and Bookings
+
                 var bookedMembers = new List<BookingMemberDetailsDto>();
-
-                // Get current member count for this family to generate sequential member UIDs
-                var currentMemberCount = await _context.Familymembers
-                    .Where(fm => fm.Familyuid == familyUid)
-                    .CountAsync();
-
-                var memberCounter = currentMemberCount + 1;
-
+                int createdCount = 0;
                 foreach (var memberDto in request.FamilyMembers)
                 {
                     try
                     {
+                        // Use GenerateMemberUid for UID generation
+                        string memberUid = GenerateMemberUid(familyUid, memberDto);
 
-                        // Generate FamilyMemberUID: FamilyUID + Member Count + "M" (for minors)
-                        string memberUid;
-                        if (memberDto.Isminor)
-                        {
-                            memberUid = $"{familyUid}{memberCounter:D2}M";
-                        }
-                        else
-                        {
-                            memberUid = $"{familyUid}{memberCounter:D2}";
-                        }
-
-                        memberCounter++;
-
-                        // Check if family member already exists
-                        var existingMember = await _context.Familymembers
-                            .FirstOrDefaultAsync(fm => fm.Familyuid == familyUid &&
-                                                       fm.Familymemberuid == memberUid);
-
-                        if (existingMember != null)
-                        {
-                            // Member already exists - check if they have an active booking
-                            //var existingActiveBooking = await _context.Bookings
-                            //    .Where(b => b.Familymemberuid == memberUid && 
-                            //               b.Bookingstatus == "Confirmed" &&
-                            //               b.Appointmentdate >= DateOnly.FromDateTime(DateTime.Now))
-                            //    .FirstOrDefaultAsync();
-
-                            //if (existingActiveBooking != null)
-                            //{
-                            //    errors.Add($"Member {memberDto.Name} already has an active booking on {existingActiveBooking.Appointmentdate:dd/MM/yyyy}");
-                            //    _logger.LogWarning("Member {MemberName} already booked on {Date}", 
-                            //        memberDto.Name, existingActiveBooking.Appointmentdate);
-                            //    continue;
-                            //}
-
-                            //// Member exists but no active booking - update their details if needed and create booking
-                            //existingMember.Name = memberDto.Name;
-                            //existingMember.Gender = memberDto.Gender;
-                            //existingMember.Age = memberDto.Age;
-                            //existingMember.Voterid = memberDto.Voterid;
-                            //existingMember.Contactnumber = memberDto.Contactnumber;
-                            //existingMember.Serialnumber = memberDto.Serialnumber;
-                            //existingMember.Memberbookingstatus = (int)MemberBookingStatus.BookingInitiated;
-
-                            //_context.Familymembers.Update(existingMember);
-                            //_logger.LogInformation("Existing member updated: {MemberName}, UID: {MemberUid}", 
-                            //    memberDto.Name, memberUid);
-
-                            //// Create booking for existing member
-                            //var booking = new Booking
-                            //{
-                            //    Id = Guid.NewGuid(),
-                            //    Familyuid = familyUid,
-                            //    Familymemberuid = memberUid,
-                            //    Cscid = request.Cscid,
-                            //    Townid = request.Townid,
-                            //    Constituencynumber = request.Constituencynumber,
-                            //    Slotid = request.Slotid,
-                            //    Appointmentdate = request.Appointmentdate,
-                            //    Bookedby = request.Bookedby ?? Guid.Empty,
-                            //    Bookingstatus = "Confirmed",
-                            //    Bookingdate = DateOnly.FromDateTime(DateTime.Now)
-                            //};
-
-                            //_context.Bookings.Add(booking);
-
-                            //// Update member status to Booked
-                            //existingMember.Memberbookingstatus = (int)MemberBookingStatus.Booked;
-
-                            //_logger.LogInformation("Booking prepared for existing member: {MemberName}, Booking ID: {BookingId}", 
-                            //    memberDto.Name, booking.Id);
-
-                            //// Add to response
-                            //bookedMembers.Add(new BookingMemberDetailsDto
-                            //{
-                            //    BookingId = booking.Id,
-                            //    FamilymemberId = existingMember.Id,
-                            //    Familymemberuid = memberUid,
-                            //    Name = memberDto.Name,
-                            //    Gender = memberDto.Gender,
-                            //    Age = memberDto.Age,
-                            //    Voterid = memberDto.Voterid,
-                            //    Isminor = memberDto.Isminor,
-                            //    Isfamilyhead = memberDto.Isfamilyhead,
-                            //    Serialnumber = memberDto.Serialnumber,
-                            //    Slotid = request.Slotid,
-                            //    Appointmentdate = request.Appointmentdate,
-                            //    Bookingstatus = "Confirmed"
-                            //});
-
-                            continue;
-                        }
-
-                        // Member doesn't exist - create new member
                         var familyMember = new Familymember
                         {
                             Id = Guid.NewGuid(),
@@ -596,6 +497,7 @@ public class BookingsController : ControllerBase
                         };
 
                         _context.Familymembers.Add(familyMember);
+                        createdCount++;
 
                         _logger.LogInformation("New family member prepared: {MemberName}, UID: {MemberUid}", memberDto.Name, memberUid);
 
@@ -647,6 +549,24 @@ public class BookingsController : ControllerBase
                         errors.Add($"Failed to create booking for {memberDto.Name}: {ex.Message}");
                     }
                 }
+                // Return success object with count
+                response.Success = true;
+                response.Message = $"New family created with UID: {familyUid}. Members created: {createdCount}";
+                response.Data = new FamilyBookingDetailsDto
+                {
+                    FamilyId = family.Id,
+                    Familyuid = familyUid,
+                    Familyheadname = request.Familyheadname,
+                    Contactnumber = request.FamilyContactnumber,
+                    Townid = request.Townid,
+                    KaryakartaId = karyakarta?.Id ?? Guid.Empty,
+                    KaryakartaName = karyakarta?.Name ?? "N/A",
+                    IsFirstBookingInTown = isFirstBookingInTown,
+                    MembersCount = createdCount,
+                    BookedMembers = bookedMembers
+                };
+                _logger.LogInformation("Family booking completed successfully for family: {FamilyUid}", familyUid);
+                return Ok(response);
             }
 
             
