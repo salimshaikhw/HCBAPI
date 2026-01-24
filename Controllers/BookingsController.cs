@@ -12,6 +12,7 @@ public class BookingsController : ControllerBase
 {
     private readonly ApplicationDbContext _context;
     private readonly ILogger<BookingsController> _logger;
+    private int nextMemberNumber { get; set; } = 0;
 
     public BookingsController(ApplicationDbContext context, ILogger<BookingsController> logger)
     {
@@ -616,20 +617,10 @@ public class BookingsController : ControllerBase
         // This method is not async, so we assume the count is passed in or pre-fetched in the calling method for best practice.
         // For now, let's fetch synchronously (not recommended for production, but matches the signature)
         int memberCount = 0;
-        try
-        {
-            // Use a new context instance to avoid deadlocks if called inside an async context
-            using (var context = new Panjab_HCB.Data.ApplicationDbContext())
-            {
-                memberCount = context.Familymembers.Count(fm => fm.Familyuid == familyUid);
-            }
-        }
-        catch
-        {
-            // fallback to 0 if error
-            memberCount = 0;
-        }
-        int nextMemberNumber = memberCount + 1;
+         
+        memberCount = _context.Familymembers.Count(fm => fm.Familyuid == familyUid);
+        
+        nextMemberNumber = nextMemberNumber > 0 ? nextMemberNumber + 1: memberCount + 1;
         string suffix = memberDto.Isminor ? "M" : string.Empty;
         string memberUid = $"{familyUid}{nextMemberNumber:D2}{suffix}";
         return memberUid;
