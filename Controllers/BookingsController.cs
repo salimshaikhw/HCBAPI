@@ -550,23 +550,6 @@ public class BookingsController : ControllerBase
                     }
                 }
                 // Return success object with count
-                response.Success = true;
-                response.Message = $"New family created with UID: {familyUid}. Members created: {createdCount}";
-                response.Data = new FamilyBookingDetailsDto
-                {
-                    FamilyId = family.Id,
-                    Familyuid = familyUid,
-                    Familyheadname = request.Familyheadname,
-                    Contactnumber = request.FamilyContactnumber,
-                    Townid = request.Townid,
-                    KaryakartaId = karyakarta?.Id ?? Guid.Empty,
-                    KaryakartaName = karyakarta?.Name ?? "N/A",
-                    IsFirstBookingInTown = isFirstBookingInTown,
-                    MembersCount = createdCount,
-                    BookedMembers = bookedMembers
-                };
-                _logger.LogInformation("Family booking completed successfully for family: {FamilyUid}", familyUid);
-                return Ok(response);
             }
 
             
