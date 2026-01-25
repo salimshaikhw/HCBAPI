@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Identity.Data;
+﻿
+using Microsoft.AspNetCore.Identity.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Panjab_HCB.Data;
@@ -38,29 +39,25 @@ public class AuthController : ControllerBase
         bool exists = await _context.CscLogins.AnyAsync(x => x.CscId == cscid);
         if (exists)
         {
-
-            var user = new CscLogin
-            {
-                LoginId = cscid,
-                MobileNo = mobile,
-                Password = req.Pwd,
-                IsActive = true,
-                IsFirstTimeUser = true
-            };
-
-            _context.CscLogins.Update(user);
-            await _context.SaveChangesAsync();
-
-            _logger.LogInformation("Signup successful for CSCID: {CscId}", cscid);
-            return Ok(new { ok = true });
             _logger.LogWarning("Signup failed: CSCID already exists: {CscId}", cscid);
-            
-        }
-        else
-        {
             return Conflict(new { message = "CSCID already exists" });
         }
 
+        var user = new CscLogin
+        {
+            CscId = cscid,
+            LoginId = cscid,
+            MobileNo = mobile,
+            Password = req.Pwd,
+            IsActive = true,
+            IsFirstTimeUser = true
+        };
+
+        _context.CscLogins.Add(user);
+        await _context.SaveChangesAsync();
+
+        _logger.LogInformation("Signup successful for CSCID: {CscId}", cscid);
+        return Ok(new { ok = true });
     }
 
 
