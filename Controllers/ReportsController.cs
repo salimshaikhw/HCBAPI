@@ -442,6 +442,7 @@ namespace Panjab_HCB.Controllers
                         ConstituencyName = x.cons != null ? x.cons.Name : "N/A",
                         VillageWardName = x.t != null ? x.t.Name : "N/A",
                         BoothNo = 0,
+                        CSCId = x.c != null ? x.c.CenterUid : "N/A",
                         CSCName = x.c != null ? x.c.Address : "N/A",
                         YouthClubCorName = x.k != null ? x.k.Name : "N/A",
                         YouthClubCorCon = x.k != null ? x.k.Mobilenumber ?? "N/A" : "N/A",
@@ -472,7 +473,7 @@ namespace Panjab_HCB.Controllers
                     var headers = new[]
                     {
                         "Zone", "District", "Constituency Number", "Constituency Name",
-                        "Village/Ward Name", "Booth No.", "CSC Name",
+                        "Village/Ward Name", "Booth No.", "CSC Name","CSC ID",
                         "YouthClubCor_Name", "YouthClubCor_Con", "FamilyUID",
                         "MemberUID", "VcardID", "Name", "Address",
                         "Age", "Gender", "Minor", "ContactNumber",
@@ -499,21 +500,23 @@ namespace Panjab_HCB.Controllers
                         worksheet.Cell(row, 5).Value = booking.VillageWardName;
                         worksheet.Cell(row, 6).Value = booking.BoothNo;
                         worksheet.Cell(row, 7).Value = booking.CSCName;
-                        worksheet.Cell(row, 8).Value = booking.YouthClubCorName;
-                        worksheet.Cell(row, 9).Value = booking.YouthClubCorCon;
-                        worksheet.Cell(row, 10).Value = booking.FamilyUID;
-                        worksheet.Cell(row, 11).Value = booking.MemberUID;
-                        worksheet.Cell(row, 12).Value = booking.VcardID;
-                        worksheet.Cell(row, 13).Value = booking.Name;
-                        worksheet.Cell(row, 14).Value = booking.Address;
-                        worksheet.Cell(row, 15).Value = booking.Age;
-                        worksheet.Cell(row, 16).Value = booking.Gender;
-                        worksheet.Cell(row, 17).Value = booking.Minor;
-                        worksheet.Cell(row, 18).Value = booking.ContactNumber;
-                        worksheet.Cell(row, 19).Value = booking.FamilyHead;
-                        worksheet.Cell(row, 20).Value = booking.CreatedAt;
-                        worksheet.Cell(row, 21).Value = booking.AppointmentDate;
-                        worksheet.Cell(row, 22).Value = booking.Status;
+                        worksheet.Cell(row, 8).Value = booking.CSCId;             // <-- Added this
+                        worksheet.Cell(row, 9).Value = booking.YouthClubCorName;
+                        worksheet.Cell(row, 10).Value = booking.YouthClubCorCon;
+                        worksheet.Cell(row, 11).Value = booking.FamilyUID;
+                        worksheet.Cell(row, 12).Value = booking.MemberUID;
+                        worksheet.Cell(row, 13).Value = booking.VcardID;
+                        worksheet.Cell(row, 14).Value = booking.Name;
+                        worksheet.Cell(row, 15).Value = booking.Address;
+                        worksheet.Cell(row, 16).Value = booking.Age;
+                        worksheet.Cell(row, 17).Value = booking.Gender;
+                        worksheet.Cell(row, 18).Value = booking.Minor;
+                        worksheet.Cell(row, 19).Value = booking.ContactNumber;
+                        worksheet.Cell(row, 20).Value = booking.FamilyHead;
+                        worksheet.Cell(row, 21).Value = booking.CreatedAt;
+                        worksheet.Cell(row, 22).Value = booking.AppointmentDate;
+                        worksheet.Cell(row, 23).Value = booking.Status;
+
                         row++;
                     }
 

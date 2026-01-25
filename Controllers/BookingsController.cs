@@ -166,7 +166,6 @@ public class BookingsController : ControllerBase
     [HttpPost("family-booking")]
     public async Task<ActionResult<FamilyBookingResponseDto>> CreateFamilyBooking(CreateFamilyBookingRequestDto request)
     {
-        // Create family booking code started
         _logger.LogInformation("Creating family booking for family head: {FamilyHead}", request.Familyheadname);
 
         var response = new FamilyBookingResponseDto();
@@ -250,6 +249,19 @@ public class BookingsController : ControllerBase
                 {
                     _logger.LogInformation("Karyakarta found by email: {Email}, Name: {Name}, ID: {Id}",
                         request.Email, karyakarta.Name, karyakarta.Id);
+                    if(karyakarta.Mobilenumber != request.Mobilenumber)
+                    {
+                        karyakarta.Name = request.KaryakartaName;
+                        karyakarta.Mobilenumber = request.Mobilenumber;
+
+                        _context.Karyakarta.Attach(karyakarta);
+                        _context.Entry(karyakarta).Property(x => x.Mobilenumber).IsModified = true;
+
+                        await _context.SaveChangesAsync();
+                        _logger.LogInformation(" Karyakarta updated: {Name}, Email: {Email}",
+                             karyakarta.Name, karyakarta.Email);
+                    }
+                    
                 }
             }
 
@@ -349,6 +361,7 @@ public class BookingsController : ControllerBase
 
             Family family;
             bool isNewFamily = false;
+            var bookedMembers = new List<BookingMemberDetailsDto>();
 
             if (existingFamily != null)
             {
@@ -373,16 +386,33 @@ public class BookingsController : ControllerBase
                         // Use existing UID for this member
                         memberUid = existingMember.Familymemberuid;
                         // Update member details only, do not generate new booking
-                        existingMember.Name = memberDto.Name;
-                        existingMember.Gender = memberDto.Gender;
-                        existingMember.Age = memberDto.Age;
-                        existingMember.Voterid = memberDto.Voterid;
-                        existingMember.Contactnumber = memberDto.Contactnumber;
-                        existingMember.Serialnumber = memberDto.Serialnumber;
-                        existingMember.Isminor = memberDto.Isminor;
-                        existingMember.Isfamilyhead = memberDto.Isfamilyhead;
+                        existingMember.Name = existingMember.Name;
+                        existingMember.Gender = existingMember.Gender;
+                        existingMember.Age = existingMember.Age;
+                        existingMember.Voterid = existingMember.Voterid;
+                        existingMember.Contactnumber = existingMember.Contactnumber;
+                        existingMember.Serialnumber = existingMember.Serialnumber;
+                        existingMember.Isminor = existingMember.Isminor;
+                        existingMember.Isfamilyhead = existingMember.Isfamilyhead;
                         existingMember.Memberbookingstatus = (int)MemberBookingStatus.BookingInitiated;
-                        _context.Familymembers.Update(existingMember);
+                        //_context.Familymembers.Update(existingMember);
+                        var existingBookingforMember = _context.Bookings.Where(x => x.Familymemberuid == existingMember.Familymemberuid).FirstOrDefault();
+                        bookedMembers.Add(new BookingMemberDetailsDto
+                        {
+                            BookingId = existingBookingforMember.Id,
+                            FamilymemberId = existingMember.Id,
+                            Familymemberuid = existingMember.Familyuid,
+                            Name = existingMember.Name,
+                            Gender = existingMember.Gender,
+                            Age = existingMember.Age,
+                            Voterid = existingMember.Voterid,
+                            Isminor = existingMember.Isminor,
+                            Isfamilyhead = existingMember.Isfamilyhead,
+                            Serialnumber = existingMember.Serialnumber,
+                            Slotid = existingBookingforMember.Slotid,
+                            Appointmentdate = existingBookingforMember.Appointmentdate,
+                            Bookingstatus = existingBookingforMember.Bookingstatus
+                        });
                         // Do not create or update booking for existing member
                         continue;
                     }
@@ -426,6 +456,22 @@ public class BookingsController : ControllerBase
                         };
                         _context.Bookings.Add(newBooking);
                         familyMember.Memberbookingstatus = (int)MemberBookingStatus.Booked;
+                        bookedMembers.Add(new BookingMemberDetailsDto
+                        {
+                            BookingId = newBooking.Id,
+                            FamilymemberId = familyMember.Id,
+                            Familymemberuid = memberUid,
+                            Name = memberDto.Name,
+                            Gender = memberDto.Gender,
+                            Age = memberDto.Age,
+                            Voterid = memberDto.Voterid,
+                            Isminor = memberDto.Isminor,
+                            Isfamilyhead = memberDto.Isfamilyhead,
+                            Serialnumber = memberDto.Serialnumber,
+                            Slotid = request.Slotid,
+                            Appointmentdate = request.Appointmentdate,
+                            Bookingstatus = "Confirmed"
+                        });
                     }
                 }
             }
@@ -446,7 +492,6 @@ public class BookingsController : ControllerBase
                 isNewFamily = true;
                 _logger.LogInformation("New family prepared with ID: {FamilyId}, UID: {FamilyUid}", family.Id, familyUid);
 
-                var bookedMembers = new List<BookingMemberDetailsDto>();
                 int createdCount = 0;
                 // Get the count of existing family members from the database ONCE
                 int memberCount = await _context.Familymembers.CountAsync(fm => fm.Familyuid == familyUid);
@@ -573,6 +618,7 @@ public class BookingsController : ControllerBase
                     KaryakartaId = karyakarta?.Id ?? Guid.Empty,
                     KaryakartaName = karyakarta?.Name ?? "N/A",
                     IsFirstBookingInTown = isFirstBookingInTown,
+                    BookedMembers = bookedMembers
                 };
 
                 _logger.LogInformation("Family booking completed successfully for family: {FamilyUid}", familyUid);
@@ -605,6 +651,8 @@ public class BookingsController : ControllerBase
             return StatusCode(500, response);
         }
     }
+
+
 
     private string GenerateMemberUid(string familyUid, BookingFamilyMemberDto memberDto)
     {
@@ -981,9 +1029,17 @@ public class BookingsController : ControllerBase
             int totalBooked = 0;
             int slotsAvailable = 0;
 
+            var bookedCount = await _context.Bookings
+                .Where(b => b.Cscid == cscid &&
+                           b.Appointmentdate == appointmentdate &&
+                           b.Bookingstatus == "Confirmed")
+                .CountAsync();
+
+            //int remainingCount = slot.MaxCount - bookedCount;
+
             foreach (var slot in allSlots)
             {
-                int bookedCount = bookingDict.ContainsKey(slot.Id) ? bookingDict[slot.Id] : 0;
+                //int bookedCount = bookingDict.ContainsKey(slot.Id) ? bookingDict[slot.Id] : 0;
                 int remainingCount = slot.MaxCount - bookedCount;
                 decimal utilization = slot.MaxCount > 0 ? (decimal)bookedCount / slot.MaxCount * 100 : 0;
                 bool isAvailable = remainingCount > 0;

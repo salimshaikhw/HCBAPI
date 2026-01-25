@@ -1,11 +1,9 @@
-﻿
-using Microsoft.AspNetCore.Identity.Data;
+﻿using Microsoft.AspNetCore.Identity.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Panjab_HCB.Data;
 using Panjab_HCB.DTOs;
 using Panjab_HCB.Models;
-
 
 namespace Panjab_HCB.Controllers;
 
@@ -22,25 +20,36 @@ public class AuthController : ControllerBase
         _logger = logger;
     }
 
+
     [HttpPost("signup")]
     public async Task<ActionResult<object>> Signup([FromBody] SignupRequest req)
     {
         _logger.LogInformation("Signup requested for CSCID: {CscId}", req.Cscid);
 
         if (!ModelState.IsValid)
-        {
-            _logger.LogWarning("Invalid signup model for CSCID: {CscId}", req.Cscid);
             return BadRequest(ModelState);
-        }
 
         var cscid = req.Cscid.Trim();
         var mobile = req.Mobileno.Trim();
 
-        // Ensure unique CSCID
-        bool exists = await _context.CscLogins.AnyAsync(x => x.CscId == cscid);
-        if (exists)
+        var existing = await _context.CscLogins.FirstOrDefaultAsync(x => x.CscId == cscid);
+
+        if (existing is not null)
         {
-            _logger.LogWarning("Signup failed: CSCID already exists: {CscId}", cscid);
+            if (existing.IsFirstTimeUser)
+            {
+
+                existing.Password = req.Pwd;       // TODO: replace with hash later
+                existing.IsFirstTimeUser = false;
+
+                _context.CscLogins.Update(existing);
+                await _context.SaveChangesAsync();
+
+                _logger.LogInformation("Activation successful for CSCID: {CscId}", cscid);
+                return Ok(new { ok = true });
+            }
+
+            _logger.LogWarning("Signup failed: CSCID already active: {CscId}", cscid);
             return Conflict(new { message = "CSCID already exists" });
         }
 
@@ -62,6 +71,7 @@ public class AuthController : ControllerBase
     }
 
 
+
     [HttpPost("login")]
     public async Task<ActionResult<object>> Login([FromBody] DTOs.LoginRequest req)
     {
@@ -72,7 +82,6 @@ public class AuthController : ControllerBase
 
         var uid = req.Userid.Trim();
 
-        // loginid == cscid, but we check both for safety
         var user = await _context.CscLogins
             .Where(u => u.CscId == uid || u.LoginId == uid)
             .FirstOrDefaultAsync();
@@ -80,7 +89,24 @@ public class AuthController : ControllerBase
         if (user is null)
         {
             _logger.LogWarning("Login failed: user not found for {Userid}", uid);
-            return Unauthorized(new { message = "Invalid credentials" });
+            return Unauthorized(new { message = "You are not an authorized user" });
+        }
+
+        if (user.IsFirstTimeUser)
+        {
+            _logger.LogInformation("First-time login stage for {Userid}", uid);
+            return Ok(new
+            {
+                ok = true,
+                user = new
+                {
+                    cscid = user.CscId,
+                    loginid = user.LoginId,
+                    mobileno = user.MobileNo,
+                    isfirsttimeuser = user.IsFirstTimeUser,
+                    isactive = user.IsActive
+                }
+            });
         }
 
         if (!user.IsActive)
@@ -89,7 +115,7 @@ public class AuthController : ControllerBase
             return Unauthorized(new { message = "User is inactive" });
         }
 
-        if (user.Password != req.Pwd) // NOTE: plain compare for now
+        if (user.Password != req.Pwd) // TODO: hash later
         {
             _logger.LogWarning("Login failed: bad password for {Userid}", uid);
             return Unauthorized(new { message = "Invalid credentials" });
@@ -103,13 +129,14 @@ public class AuthController : ControllerBase
             user = new
             {
                 cscid = user.CscId,
-                loginid = user.LoginId,     // same as cscid
+                loginid = user.LoginId,
                 mobileno = user.MobileNo,
                 isfirsttimeuser = user.IsFirstTimeUser,
                 isactive = user.IsActive
             }
         });
     }
+
 
 
 }
