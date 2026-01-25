@@ -166,6 +166,7 @@ public class BookingsController : ControllerBase
     [HttpPost("family-booking")]
     public async Task<ActionResult<FamilyBookingResponseDto>> CreateFamilyBooking(CreateFamilyBookingRequestDto request)
     {
+        // Create family booking code started
         _logger.LogInformation("Creating family booking for family head: {FamilyHead}", request.Familyheadname);
 
         var response = new FamilyBookingResponseDto();
