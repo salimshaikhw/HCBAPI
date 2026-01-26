@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.EntityFrameworkCore;
 using Panjab_HCB.Data;
 using Panjab_HCB.DTOs;
@@ -176,7 +177,7 @@ public class BookingsController : ControllerBase
         {
             int constituionNo;
             var town = _context.Towns.FirstOrDefault(x => x.Id == request.Townid);
-            if (town != null)
+            if(town != null)
             {
                 constituionNo = town.Constituencynumber;
                 request.Constituencynumber = constituionNo;
@@ -188,7 +189,7 @@ public class BookingsController : ControllerBase
                 response.Errors.Add("Invalid town selected");
                 return BadRequest(response);
             }
-
+                
             // Validate request
             if (request.FamilyMembers == null || !request.FamilyMembers.Any())
             {
@@ -238,39 +239,26 @@ public class BookingsController : ControllerBase
 
             // Handle Karyakarta - Find or Create by Email
             Karyakartum? karyakarta = null;
-
+            
             // Search by email first if provided
             if (!string.IsNullOrWhiteSpace(request.Email))
             {
                 karyakarta = await _context.Karyakarta
                     .FirstOrDefaultAsync(k => k.Email != null && k.Email.ToLower() == request.Email.ToLower());
-
+                
                 if (karyakarta != null)
                 {
-                    _logger.LogInformation("Karyakarta found by email: {Email}, Name: {Name}, ID: {Id}",
+                    _logger.LogInformation("Karyakarta found by email: {Email}, Name: {Name}, ID: {Id}", 
                         request.Email, karyakarta.Name, karyakarta.Id);
-                    if(karyakarta.Mobilenumber != request.Mobilenumber)
-                    {
-                        karyakarta.Name = request.KaryakartaName;
-                        karyakarta.Mobilenumber = request.Mobilenumber;
-
-                        _context.Karyakarta.Attach(karyakarta);
-                        _context.Entry(karyakarta).Property(x => x.Mobilenumber).IsModified = true;
-
-                        await _context.SaveChangesAsync();
-                        _logger.LogInformation(" Karyakarta updated: {Name}, Email: {Email}",
-                             karyakarta.Name, karyakarta.Email);
-                    }
-                    
                 }
             }
-
+            
             // If not found by email, search by name as fallback
             //if (karyakarta == null && !string.IsNullOrWhiteSpace(request.KaryakartaName))
             //{
             //    karyakarta = await _context.Karyakarta
             //        .FirstOrDefaultAsync(k => k.Name.ToLower() == request.KaryakartaName.ToLower());
-
+                    
             //    if (karyakarta != null)
             //    {
             //        _logger.LogInformation("Karyakarta found by name: {Name}, ID: {Id}", 
@@ -294,7 +282,7 @@ public class BookingsController : ControllerBase
                 _context.Karyakarta.Add(karyakarta);
                 // Don't save yet - will be saved with the transaction
                 isFirstBookingInTown = true;
-                _logger.LogInformation("New Karyakarta prepared: {Name}, Email: {Email}, ID: {Id}, Assigned to Town: {TownId}",
+                _logger.LogInformation("New Karyakarta prepared: {Name}, Email: {Email}, ID: {Id}, Assigned to Town: {TownId}", 
                     karyakarta.Name, karyakarta.Email, karyakarta.Id, request.Townid);
             }
             else
@@ -307,12 +295,12 @@ public class BookingsController : ControllerBase
                     _context.Karyakarta.Update(karyakarta);
                     // Don't save yet - will be saved with the transaction
                     isFirstBookingInTown = true;
-                    _logger.LogInformation("Karyakarta {Name} (ID: {Id}) prepared for Town assignment: {TownId} (first booking)",
+                    _logger.LogInformation("Karyakarta {Name} (ID: {Id}) prepared for Town assignment: {TownId} (first booking)", 
                         karyakarta.Name, karyakarta.Id, request.Townid);
                 }
                 else
                 {
-                    _logger.LogInformation("Karyakarta {Name} (ID: {Id}) already assigned to Town: {TownId}",
+                    _logger.LogInformation("Karyakarta {Name} (ID: {Id}) already assigned to Town: {TownId}", 
                         karyakarta.Name, karyakarta.Id, karyakarta.Assignedtownid);
                 }
             }
@@ -320,10 +308,9 @@ public class BookingsController : ControllerBase
             // Validate family members list
             if (request.FamilyMembers == null || !request.FamilyMembers.Any())
             {
-                return BadRequest(new
-                {
-                    success = false,
-                    message = "At least one family member is required for booking"
+                return BadRequest(new { 
+                    success = false, 
+                    message = "At least one family member is required for booking" 
                 });
             }
 
@@ -333,20 +320,18 @@ public class BookingsController : ControllerBase
 
             if (constituency == null)
             {
-                return BadRequest(new
-                {
-                    success = false,
-                    message = $"Constituency number {request.Constituencynumber} not found"
+                return BadRequest(new { 
+                    success = false, 
+                    message = $"Constituency number {request.Constituencynumber} not found" 
                 });
             }
 
             var district = await _context.Districts.FindAsync(constituency.Districtid);
             if (district == null || string.IsNullOrEmpty(district.DistrictId))
             {
-                return BadRequest(new
-                {
-                    success = false,
-                    message = $"District not found or district_id not set for constituency {request.Constituencynumber}"
+                return BadRequest(new { 
+                    success = false, 
+                    message = $"District not found or district_id not set for constituency {request.Constituencynumber}" 
                 });
             }
 
@@ -361,7 +346,6 @@ public class BookingsController : ControllerBase
 
             Family family;
             bool isNewFamily = false;
-            var bookedMembers = new List<BookingMemberDetailsDto>();
 
             if (existingFamily != null)
             {
@@ -386,33 +370,16 @@ public class BookingsController : ControllerBase
                         // Use existing UID for this member
                         memberUid = existingMember.Familymemberuid;
                         // Update member details only, do not generate new booking
-                        existingMember.Name = existingMember.Name;
-                        existingMember.Gender = existingMember.Gender;
-                        existingMember.Age = existingMember.Age;
-                        existingMember.Voterid = existingMember.Voterid;
-                        existingMember.Contactnumber = existingMember.Contactnumber;
-                        existingMember.Serialnumber = existingMember.Serialnumber;
-                        existingMember.Isminor = existingMember.Isminor;
-                        existingMember.Isfamilyhead = existingMember.Isfamilyhead;
+                        existingMember.Name = memberDto.Name;
+                        existingMember.Gender = memberDto.Gender;
+                        existingMember.Age = memberDto.Age;
+                        existingMember.Voterid = memberDto.Voterid;
+                        existingMember.Contactnumber = memberDto.Contactnumber;
+                        existingMember.Serialnumber = memberDto.Serialnumber;
+                        existingMember.Isminor = memberDto.Isminor;
+                        existingMember.Isfamilyhead = memberDto.Isfamilyhead;
                         existingMember.Memberbookingstatus = (int)MemberBookingStatus.BookingInitiated;
-                        //_context.Familymembers.Update(existingMember);
-                        var existingBookingforMember = _context.Bookings.Where(x => x.Familymemberuid == existingMember.Familymemberuid).FirstOrDefault();
-                        bookedMembers.Add(new BookingMemberDetailsDto
-                        {
-                            BookingId = existingBookingforMember.Id,
-                            FamilymemberId = existingMember.Id,
-                            Familymemberuid = existingMember.Familyuid,
-                            Name = existingMember.Name,
-                            Gender = existingMember.Gender,
-                            Age = existingMember.Age,
-                            Voterid = existingMember.Voterid,
-                            Isminor = existingMember.Isminor,
-                            Isfamilyhead = existingMember.Isfamilyhead,
-                            Serialnumber = existingMember.Serialnumber,
-                            Slotid = existingBookingforMember.Slotid,
-                            Appointmentdate = existingBookingforMember.Appointmentdate,
-                            Bookingstatus = existingBookingforMember.Bookingstatus
-                        });
+                        _context.Familymembers.Update(existingMember);
                         // Do not create or update booking for existing member
                         continue;
                     }
@@ -456,22 +423,6 @@ public class BookingsController : ControllerBase
                         };
                         _context.Bookings.Add(newBooking);
                         familyMember.Memberbookingstatus = (int)MemberBookingStatus.Booked;
-                        bookedMembers.Add(new BookingMemberDetailsDto
-                        {
-                            BookingId = newBooking.Id,
-                            FamilymemberId = familyMember.Id,
-                            Familymemberuid = memberUid,
-                            Name = memberDto.Name,
-                            Gender = memberDto.Gender,
-                            Age = memberDto.Age,
-                            Voterid = memberDto.Voterid,
-                            Isminor = memberDto.Isminor,
-                            Isfamilyhead = memberDto.Isfamilyhead,
-                            Serialnumber = memberDto.Serialnumber,
-                            Slotid = request.Slotid,
-                            Appointmentdate = request.Appointmentdate,
-                            Bookingstatus = "Confirmed"
-                        });
                     }
                 }
             }
@@ -492,6 +443,7 @@ public class BookingsController : ControllerBase
                 isNewFamily = true;
                 _logger.LogInformation("New family prepared with ID: {FamilyId}, UID: {FamilyUid}", family.Id, familyUid);
 
+                var bookedMembers = new List<BookingMemberDetailsDto>();
                 int createdCount = 0;
                 // Get the count of existing family members from the database ONCE
                 int memberCount = await _context.Familymembers.CountAsync(fm => fm.Familyuid == familyUid);
@@ -593,7 +545,7 @@ public class BookingsController : ControllerBase
                 //return Ok(response);
             }
 
-
+            
 
             // Commit transaction if all successful
             if (!errors.Any())
@@ -602,8 +554,8 @@ public class BookingsController : ControllerBase
                 await _context.SaveChangesAsync();
                 await transaction.CommitAsync();
 
-                string familyMessage = isNewFamily
-                    ? $"New family created with UID: {familyUid}"
+                string familyMessage = isNewFamily 
+                    ? $"New family created with UID: {familyUid}" 
                     : $"Existing family found with UID: {familyUid}";
 
                 response.Success = true;
@@ -618,7 +570,6 @@ public class BookingsController : ControllerBase
                     KaryakartaId = karyakarta?.Id ?? Guid.Empty,
                     KaryakartaName = karyakarta?.Name ?? "N/A",
                     IsFirstBookingInTown = isFirstBookingInTown,
-                    BookedMembers = bookedMembers
                 };
 
                 _logger.LogInformation("Family booking completed successfully for family: {FamilyUid}", familyUid);
@@ -638,21 +589,19 @@ public class BookingsController : ControllerBase
         {
             await transaction.RollbackAsync();
             _logger.LogError(ex, "Error creating family booking");
-
+            
             response.Success = false;
             response.Message = "Failed to create family booking";
             response.Errors.Add($"Error: {ex.Message}");
-
+            
             if (ex.InnerException != null)
             {
                 response.Errors.Add($"Inner Error: {ex.InnerException.Message}");
             }
-
+            
             return StatusCode(500, response);
         }
     }
-
-
 
     private string GenerateMemberUid(string familyUid, BookingFamilyMemberDto memberDto)
     {
@@ -688,26 +637,26 @@ public class BookingsController : ControllerBase
 
             // Get family members to rebook
             List<Familymember> membersToRebook;
-
+            
             if (request.Familymemberuids == null || !request.Familymemberuids.Any())
             {
                 // Rebook all family members
                 membersToRebook = await _context.Familymembers
                     .Where(fm => fm.Familyuid == request.Familyuid)
                     .ToListAsync();
-
-                _logger.LogInformation("Rebooking entire family: {FamilyUid}, Members: {Count}",
+                
+                _logger.LogInformation("Rebooking entire family: {FamilyUid}, Members: {Count}", 
                     request.Familyuid, membersToRebook.Count);
             }
             else
             {
                 // Rebook specific members
                 membersToRebook = await _context.Familymembers
-                    .Where(fm => fm.Familyuid == request.Familyuid &&
+                    .Where(fm => fm.Familyuid == request.Familyuid && 
                                  request.Familymemberuids.Contains(fm.Familymemberuid))
                     .ToListAsync();
-
-                _logger.LogInformation("Rebooking {Count} members from family: {FamilyUid}",
+                
+                _logger.LogInformation("Rebooking {Count} members from family: {FamilyUid}", 
                     membersToRebook.Count, request.Familyuid);
             }
 
@@ -721,7 +670,7 @@ public class BookingsController : ControllerBase
 
             // Get first member's existing booking to fetch default values
             var firstMemberBooking = await _context.Bookings
-                .Where(b => b.Familyuid == request.Familyuid &&
+                .Where(b => b.Familyuid == request.Familyuid && 
                            b.Familymemberuid == membersToRebook.First().Familymemberuid)
                 .OrderByDescending(b => b.Bookingdate)
                 .FirstOrDefaultAsync();
@@ -772,7 +721,7 @@ public class BookingsController : ControllerBase
                     _context.Karyakarta.Add(karyakarta);
                     await _context.SaveChangesAsync();
                 }
-
+                
                 newBookedby = karyakarta.Id;
             }
 
@@ -784,7 +733,7 @@ public class BookingsController : ControllerBase
                 {
                     // Find previous booking for this member (if exists)
                     var previousBooking = await _context.Bookings
-                        .Where(b => b.Familyuid == request.Familyuid &&
+                        .Where(b => b.Familyuid == request.Familyuid && 
                                    b.Familymemberuid == member.Familymemberuid)
                         .OrderByDescending(b => b.Bookingdate)
                         .FirstOrDefaultAsync();
@@ -821,12 +770,12 @@ public class BookingsController : ControllerBase
 
                     // Update booking status to Confirmed after successful save
                     newBooking.Bookingstatus = "Confirmed";
-
+                    
                     // Update member status to Booked
                     member.Memberbookingstatus = (int)MemberBookingStatus.Booked;
                     await _context.SaveChangesAsync();
 
-                    _logger.LogInformation("Rebooked member: {MemberName}, New Booking ID: {BookingId}",
+                    _logger.LogInformation("Rebooked member: {MemberName}, New Booking ID: {BookingId}", 
                         member.Name, newBooking.Id);
 
                     rebookedMembers.Add(new RebookedMemberDto
@@ -879,16 +828,16 @@ public class BookingsController : ControllerBase
         {
             await transaction.RollbackAsync();
             _logger.LogError(ex, "Error rebooking family");
-
+            
             response.Success = false;
             response.Message = "Failed to rebook family";
             response.Errors.Add($"Error: {ex.Message}");
-
+            
             if (ex.InnerException != null)
             {
                 response.Errors.Add($"Inner Error: {ex.InnerException.Message}");
             }
-
+            
             return StatusCode(500, response);
         }
     }
@@ -1029,17 +978,9 @@ public class BookingsController : ControllerBase
             int totalBooked = 0;
             int slotsAvailable = 0;
 
-            var bookedCount = await _context.Bookings
-                .Where(b => b.Cscid == cscid &&
-                           b.Appointmentdate == appointmentdate &&
-                           b.Bookingstatus == "Confirmed")
-                .CountAsync();
-
-            //int remainingCount = slot.MaxCount - bookedCount;
-
             foreach (var slot in allSlots)
             {
-                //int bookedCount = bookingDict.ContainsKey(slot.Id) ? bookingDict[slot.Id] : 0;
+                int bookedCount = bookingDict.ContainsKey(slot.Id) ? bookingDict[slot.Id] : 0;
                 int remainingCount = slot.MaxCount - bookedCount;
                 decimal utilization = slot.MaxCount > 0 ? (decimal)bookedCount / slot.MaxCount * 100 : 0;
                 bool isAvailable = remainingCount > 0;
@@ -1223,8 +1164,8 @@ public class BookingsController : ControllerBase
             // Validate appointment date has passed
             if (booking.Appointmentdate > DateOnly.FromDateTime(DateTime.Now))
             {
-                return BadRequest(new
-                {
+                return BadRequest(new 
+                { 
                     message = "Cannot complete booking before appointment date",
                     appointmentDate = booking.Appointmentdate.ToString("dd/MM/yyyy"),
                     today = DateOnly.FromDateTime(DateTime.Now).ToString("dd/MM/yyyy")
@@ -1284,7 +1225,7 @@ public class BookingsController : ControllerBase
     /// </summary>
     [HttpPut("UpdateMemberStatus/{familyMemberUid}")]
     public async Task<ActionResult<object>> UpdateMemberStatus(
-        string familyMemberUid,
+        string familyMemberUid, 
         [FromQuery] int status)
     {
         _logger.LogInformation("Updating member status: {MemberUid} to {Status}", familyMemberUid, status);
@@ -1294,8 +1235,8 @@ public class BookingsController : ControllerBase
             // Validate status value
             if (!Enum.IsDefined(typeof(MemberBookingStatus), status))
             {
-                return BadRequest(new
-                {
+                return BadRequest(new 
+                { 
                     message = "Invalid status value",
                     validStatuses = new
                     {
@@ -1320,7 +1261,7 @@ public class BookingsController : ControllerBase
             member.Memberbookingstatus = status;
             await _context.SaveChangesAsync();
 
-            _logger.LogInformation("Member status updated: {MemberUid} from {OldStatus} to {NewStatus}",
+            _logger.LogInformation("Member status updated: {MemberUid} from {OldStatus} to {NewStatus}", 
                 familyMemberUid, previousStatus, status);
 
             return Ok(new
@@ -1358,7 +1299,7 @@ public class BookingsController : ControllerBase
 
             // Check for active bookings
             var activeBooking = await _context.Bookings
-                .Where(b => b.Familymemberuid == familyMemberUid &&
+                .Where(b => b.Familymemberuid == familyMemberUid && 
                            b.Bookingstatus == "Confirmed" &&
                            b.Appointmentdate >= DateOnly.FromDateTime(DateTime.Now))
                 .OrderBy(b => b.Appointmentdate)
@@ -1387,8 +1328,8 @@ public class BookingsController : ControllerBase
                 canBook = canBook,
                 familyMemberUid = familyMemberUid,
                 memberName = member.Name,
-                currentStatus = member.Memberbookingstatus.HasValue
-                    ? Enum.GetName(typeof(MemberBookingStatus), member.Memberbookingstatus.Value)
+                currentStatus = member.Memberbookingstatus.HasValue 
+                    ? Enum.GetName(typeof(MemberBookingStatus), member.Memberbookingstatus.Value) 
                     : "NotBooked",
                 reason = reason,
                 activeBooking = activeBooking != null ? new
@@ -1416,7 +1357,7 @@ public class BookingsController : ControllerBase
         string familyMemberUid,
         [FromQuery] string acknowledgementNumber)
     {
-        _logger.LogInformation("Acknowledging booking by CSC for member: {MemberUid}, Acknowledgement: {AckNumber}",
+        _logger.LogInformation("Acknowledging booking by CSC for member: {MemberUid}, Acknowledgement: {AckNumber}", 
             familyMemberUid, acknowledgementNumber);
 
         try
@@ -1429,7 +1370,7 @@ public class BookingsController : ControllerBase
 
             // Find the most recent confirmed booking for this family member
             var booking = await _context.Bookings
-                .Where(b => b.Familymemberuid == familyMemberUid &&
+                .Where(b => b.Familymemberuid == familyMemberUid && 
                            b.Bookingstatus == "Confirmed")
                 .OrderByDescending(b => b.Bookingdate)
                 .FirstOrDefaultAsync();
@@ -1442,8 +1383,8 @@ public class BookingsController : ControllerBase
             // Check if already acknowledged
             if (booking.Bookingstatus == "Completed")
             {
-                return BadRequest(new
-                {
+                return BadRequest(new 
+                { 
                     message = "Booking has already been acknowledged",
                     bookingId = booking.Id,
                     acknowledgementNumber = booking.AcknowledgementNumber,
@@ -1458,13 +1399,13 @@ public class BookingsController : ControllerBase
                 string previousStatus = booking.Bookingstatus;
                 booking.Bookingstatus = "Completed";
                 booking.AcknowledgementNumber = acknowledgementNumber;
-
+                
                 _context.Bookings.Update(booking);
                 await _context.SaveChangesAsync();
 
                 await transaction.CommitAsync();
 
-                _logger.LogInformation("Booking acknowledged by CSC: {BookingId}, Status: {Status}, Acknowledgement: {AckNumber}",
+                _logger.LogInformation("Booking acknowledged by CSC: {BookingId}, Status: {Status}, Acknowledgement: {AckNumber}", 
                     booking.Id, booking.Bookingstatus, acknowledgementNumber);
 
                 return Ok(new
@@ -1503,17 +1444,52 @@ public class BookingsController : ControllerBase
     [HttpGet("GetByFamily")]
     public async Task<ActionResult<object>> GetBookingsByFamily(
         [FromQuery] string? familyUid = null,
-        [FromQuery] string? familyMemberUid = null)
+        [FromQuery] string? familyMemberUid = null,
+        [FromQuery] string? startDate = null,
+        [FromQuery] string? endDate = null,
+        [FromQuery] string? cscuid = null)
     {
         try
         {
             // Validate that at least one parameter is provided
-            if (string.IsNullOrWhiteSpace(familyUid) && string.IsNullOrWhiteSpace(familyMemberUid))
+
+            if (string.IsNullOrWhiteSpace(familyUid) && string.IsNullOrWhiteSpace(familyMemberUid) && string.IsNullOrWhiteSpace(startDate) && string.IsNullOrWhiteSpace(endDate) && string.IsNullOrWhiteSpace(cscuid))
             {
-                return BadRequest(new { message = "Either familyUid or familyMemberUid must be provided" });
+                return BadRequest(new { message = "At least one of familyUid, familyMemberUid, startDate, endDate, or cscuid must be provided" });
             }
 
-            // Start with join between Bookings, Familymembers, and Families
+            // Build cache key
+            string cacheKey = $"GetBookingsByFamily_{familyUid}_{familyMemberUid}_{startDate}_{endDate}_{cscuid}";
+
+            // Try to get from cache
+            var cache = HttpContext.RequestServices.GetService(typeof(Microsoft.Extensions.Caching.Memory.IMemoryCache)) as Microsoft.Extensions.Caching.Memory.IMemoryCache;
+            if (cache != null && cache.TryGetValue(cacheKey, out object? cachedResult))
+            {
+                return Ok(cachedResult);
+            }
+
+            // Parse date range if provided
+            DateOnly? start = null;
+            DateOnly? end = null;
+            var dateFormat = "dd/MM/yyyy";
+            if (!string.IsNullOrWhiteSpace(startDate))
+            {
+                if (!DateOnly.TryParseExact(startDate, dateFormat, null, System.Globalization.DateTimeStyles.None, out var parsedStart))
+                {
+                    return BadRequest(new { message = $"Invalid startDate format. Use {dateFormat}" });
+                }
+                start = parsedStart;
+            }
+            if (!string.IsNullOrWhiteSpace(endDate))
+            {
+                if (!DateOnly.TryParseExact(endDate, dateFormat, null, System.Globalization.DateTimeStyles.None, out var parsedEnd))
+                {
+                    return BadRequest(new { message = $"Invalid endDate format. Use {dateFormat}" });
+                }
+                end = parsedEnd;
+            }
+
+            // Start with join between Bookings, Familymembers, Families, and CSC (CscLogin)
             var query = _context.Bookings
                 .Join(_context.Familymembers,
                     b => b.Familymemberuid,
@@ -1522,19 +1498,39 @@ public class BookingsController : ControllerBase
                 .Join(_context.Families,
                     x => x.Booking.Familyuid,
                     f => f.Familyuid,
-                    (x, f) => new { x.Booking, x.FamilyMember, Family = f });
+                    (x, f) => new { x.Booking, x.FamilyMember, Family = f })
+                .Join(_context.Centers,
+                    x => x.Booking.Cscid,
+                    csc => csc.Id,
+                    (x, csc) => new { x.Booking, x.FamilyMember, x.Family, Center = csc });
 
-            // Filter by familyUid if provided
+            // First filter by cscuid if provided
+            if (!string.IsNullOrWhiteSpace(cscuid))
+            {
+                query = query.Where(x => x.Center.CenterUid == cscuid);
+                _logger.LogInformation("Filtering bookings for CSCUID: {Cscuid}", cscuid);
+            }
+
+            // Then apply other filters
             if (!string.IsNullOrWhiteSpace(familyUid))
             {
                 query = query.Where(x => x.Booking.Familyuid == familyUid);
                 _logger.LogInformation("Getting bookings for family: {FamilyUid}", familyUid);
             }
-            // Filter by familyMemberUid if provided (and familyUid is not provided)
-            else if (!string.IsNullOrWhiteSpace(familyMemberUid))
+            if (!string.IsNullOrWhiteSpace(familyMemberUid))
             {
                 query = query.Where(x => x.Booking.Familymemberuid == familyMemberUid);
                 _logger.LogInformation("Getting bookings for family member: {FamilyMemberUid}", familyMemberUid);
+            }
+            if (start.HasValue)
+            {
+                query = query.Where(x => x.Booking.Appointmentdate >= start.Value);
+                _logger.LogInformation("Filtering bookings from startDate: {StartDate}", start.Value);
+            }
+            if (end.HasValue)
+            {
+                query = query.Where(x => x.Booking.Appointmentdate <= end.Value);
+                _logger.LogInformation("Filtering bookings up to endDate: {EndDate}", end.Value);
             }
 
             var bookingsWithMembers = await query
@@ -1543,16 +1539,16 @@ public class BookingsController : ControllerBase
                 {
                     // Booking details
                     BookingId = x.Booking.Id,
-                    Familyuid = x.Booking.Familyuid,
-                    Familymemberuid = x.Booking.Familymemberuid,
-                    Cscid = x.Booking.Cscid,
-                    Townid = x.Booking.Townid,
-                    Constituencynumber = x.Booking.Constituencynumber,
-                    Slotid = x.Booking.Slotid,
-                    Appointmentdate = x.Booking.Appointmentdate,
-                    Bookedby = x.Booking.Bookedby,
-                    Bookingstatus = x.Booking.Bookingstatus,
-                    Bookingdate = x.Booking.Bookingdate,
+                    FamilyUid = x.Booking.Familyuid,
+                    FamilyMemberUid = x.Booking.Familymemberuid,
+                    CscId = x.Booking.Cscid,
+                    TownId = x.Booking.Townid,
+                    ConstituencyNumber = x.Booking.Constituencynumber,
+                    SlotId = x.Booking.Slotid,
+                    AppointmentDate = x.Booking.Appointmentdate,
+                    BookedBy = x.Booking.Bookedby,
+                    BookingStatus = x.Booking.Bookingstatus,
+                    BookingDate = x.Booking.Bookingdate,
                     AcknowledgementNumber = x.Booking.AcknowledgementNumber,
 
                     // Family details
@@ -1560,18 +1556,25 @@ public class BookingsController : ControllerBase
                     FamilyHeadName = x.Family.Familyheadname,
                     FamilyContactNumber = x.Family.Contactnumber,
                     FamilyVoterId = x.Family.Voterid,
+                    FamilyUniqueId = x.Family.Familyuid,
 
                     // Family member details
                     MemberId = x.FamilyMember.Id,
                     MemberName = x.FamilyMember.Name,
                     MemberGender = x.FamilyMember.Gender,
                     MemberAge = x.FamilyMember.Age,
-                    MemberVoterid = x.FamilyMember.Voterid,
-                    MemberContactnumber = x.FamilyMember.Contactnumber,
-                    MemberIsminor = x.FamilyMember.Isminor,
-                    MemberIsfamilyhead = x.FamilyMember.Isfamilyhead,
-                    MemberSerialnumber = x.FamilyMember.Serialnumber,
-                    MemberBookingstatus = x.FamilyMember.Memberbookingstatus
+                    MemberVoterId = x.FamilyMember.Voterid,
+                    MemberContactNumber = x.FamilyMember.Contactnumber,
+                    MemberIsMinor = x.FamilyMember.Isminor,
+                    MemberIsFamilyHead = x.FamilyMember.Isfamilyhead,
+                    MemberSerialNumber = x.FamilyMember.Serialnumber,
+                    MemberBookingStatus = x.FamilyMember.Memberbookingstatus,
+                    MemberUniqueId = x.FamilyMember.Familymemberuid,
+
+                    // CSC/Center details
+                    CenterId = x.Center.Id,
+                    
+                    CenterUid = x.Center.CenterUid
                 })
                 .ToListAsync();
 
@@ -1579,31 +1582,44 @@ public class BookingsController : ControllerBase
             {
                 var identifier = !string.IsNullOrWhiteSpace(familyUid)
                     ? $"family UID: {familyUid}"
-                    : $"family member UID: {familyMemberUid}";
+                    : !string.IsNullOrWhiteSpace(familyMemberUid)
+                        ? $"family member UID: {familyMemberUid}"
+                        : !string.IsNullOrWhiteSpace(cscuid) ? $"cscuid: {cscuid}" : "criteria";
 
                 return NotFound(new
                 {
                     message = $"No bookings found for {identifier}",
                     familyUid = familyUid,
-                    familyMemberUid = familyMemberUid
+                    familyMemberUid = familyMemberUid,
+                    cscuid = cscuid
                 });
             }
 
             _logger.LogInformation("Found {Count} booking(s) with member details", bookingsWithMembers.Count);
 
-            return Ok(new
+
+            var result = new
             {
                 success = true,
                 count = bookingsWithMembers.Count,
                 familyUid = familyUid,
                 familyMemberUid = familyMemberUid,
+                cscuid = cscuid,
                 bookings = bookingsWithMembers
+            };
+
+            // Set cache for 5 minutes
+            cache?.Set(cacheKey, result, new Microsoft.Extensions.Caching.Memory.MemoryCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5)
             });
+
+            return Ok(result);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error getting bookings for family: {FamilyUid}, member: {FamilyMemberUid}",
-                familyUid, familyMemberUid);
+            _logger.LogError(ex, "Error getting bookings for family: {FamilyUid}, member: {FamilyMemberUid}, cscuid: {Cscuid}",
+                familyUid, familyMemberUid, cscuid);
             return StatusCode(500, new { message = "Failed to get bookings", error = ex.Message });
         }
     }

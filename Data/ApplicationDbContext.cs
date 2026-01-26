@@ -46,7 +46,7 @@ public partial class ApplicationDbContext : DbContext
 
     public virtual DbSet<TownCscMapping> TownCscMappings { get; set; }
     public virtual DbSet<CscLogin> CscLogins { get; set; } = default!;
-
+    
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
         if (!optionsBuilder.IsConfigured)
