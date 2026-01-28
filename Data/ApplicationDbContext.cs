@@ -1,11 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Panjab_HCB.Models;
 
 namespace Panjab_HCB.Data;
 
-public partial class ApplicationDbContext : DbContext
+public partial class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 {
     public ApplicationDbContext()
     {
@@ -58,6 +59,8 @@ public partial class ApplicationDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        // Ensure Identity tables are configured with primary keys
+        base.OnModelCreating(modelBuilder);
         modelBuilder.Entity<Block>(entity =>
         {
             entity.HasKey(e => e.Id).HasName("block_pkey");

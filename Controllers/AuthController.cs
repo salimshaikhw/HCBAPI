@@ -1,9 +1,12 @@
-﻿using Microsoft.AspNetCore.Identity.Data;
+﻿using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using Panjab_HCB.Data;
+using Microsoft.Extensions.Configuration;
+using Microsoft.IdentityModel.Tokens;
 using Panjab_HCB.DTOs;
 using Panjab_HCB.Models;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
 
 namespace Panjab_HCB.Controllers;
 
@@ -11,132 +14,127 @@ namespace Panjab_HCB.Controllers;
 [Route("api/[controller]")]
 public class AuthController : ControllerBase
 {
-    private readonly ApplicationDbContext _context;
+    private readonly UserManager<ApplicationUser> _userManager;
+    private readonly SignInManager<ApplicationUser> _signInManager;
+    private readonly IConfiguration _configuration;
     private readonly ILogger<AuthController> _logger;
 
-    public AuthController(ApplicationDbContext context, ILogger<AuthController> logger)
+    public AuthController(UserManager<ApplicationUser> userManager, SignInManager<ApplicationUser> signInManager, IConfiguration configuration, ILogger<AuthController> logger)
     {
-        _context = context;
+        _userManager = userManager;
+        _signInManager = signInManager;
+        _configuration = configuration;
         _logger = logger;
     }
 
-
-    [HttpPost("signup")]
-    public async Task<ActionResult<object>> Signup([FromBody] SignupRequest req)
+    [HttpPost("register")]
+    public async Task<IActionResult> Register([FromBody] SignupRequest req)
     {
-        _logger.LogInformation("Signup requested for CSCID: {CscId}", req.Cscid);
-
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        var cscid = req.Cscid.Trim();
-        var mobile = req.Mobileno.Trim();
-
-        var existing = await _context.CscLogins.FirstOrDefaultAsync(x => x.CscId == cscid);
-
-        if (existing is not null)
+        var user = new ApplicationUser
         {
-            if (existing.IsFirstTimeUser)
-            {
-
-                existing.Password = req.Pwd;       // TODO: replace with hash later
-                existing.IsFirstTimeUser = false;
-
-                _context.CscLogins.Update(existing);
-                await _context.SaveChangesAsync();
-
-                _logger.LogInformation("Activation successful for CSCID: {CscId}", cscid);
-                return Ok(new { ok = true });
-            }
-
-            _logger.LogWarning("Signup failed: CSCID already active: {CscId}", cscid);
-            return Conflict(new { message = "CSCID already exists" });
-        }
-
-        var user = new CscLogin
-        {
-            CscId = cscid,
-            LoginId = cscid,
-            MobileNo = mobile,
-            Password = req.Pwd,
-            IsActive = true,
-            IsFirstTimeUser = true
+            UserName = req.UserName.Trim(),
+            Email = req.Email?.Trim(),
+            PhoneNumber = req.PhoneNumber?.Trim()
         };
 
-        _context.CscLogins.Add(user);
-        await _context.SaveChangesAsync();
-
-        _logger.LogInformation("Signup successful for CSCID: {CscId}", cscid);
-        return Ok(new { ok = true });
+        var result = await _userManager.CreateAsync(user, req.Password);
+        if (result.Succeeded)
+        {
+            _logger.LogInformation("Identity signup successful for {UserName}", req.UserName);
+            return Ok(new { ok = true });
+        }
+        else
+        {
+            _logger.LogWarning("Identity signup failed for {UserName}", req.UserName);
+            return BadRequest(result.Errors);
+        }
     }
 
-
-
     [HttpPost("login")]
-    public async Task<ActionResult<object>> Login([FromBody] DTOs.LoginRequest req)
+    public async Task<IActionResult> Login([FromBody] LoginRequest req)
     {
-        _logger.LogInformation("Login attempt for userid: {Userid}", req.Userid);
-
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        var uid = req.Userid.Trim();
-
-        var user = await _context.CscLogins
-            .Where(u => u.CscId == uid || u.LoginId == uid)
-            .FirstOrDefaultAsync();
-
-        if (user is null)
-        {
-            _logger.LogWarning("Login failed: user not found for {Userid}", uid);
+        var user = await _userManager.FindByNameAsync(req.UserName.Trim());
+        if (user == null)
             return Unauthorized(new { message = "You are not an authorized user" });
-        }
 
-        if (user.IsFirstTimeUser)
-        {
-            _logger.LogInformation("First-time login stage for {Userid}", uid);
-            return Ok(new
-            {
-                ok = true,
-                user = new
-                {
-                    cscid = user.CscId,
-                    loginid = user.LoginId,
-                    mobileno = user.MobileNo,
-                    isfirsttimeuser = user.IsFirstTimeUser,
-                    isactive = user.IsActive
-                }
-            });
-        }
-
-        if (!user.IsActive)
-        {
-            _logger.LogWarning("Login failed: user inactive for {Userid}", uid);
-            return Unauthorized(new { message = "User is inactive" });
-        }
-
-        if (user.Password != req.Pwd) // TODO: hash later
-        {
-            _logger.LogWarning("Login failed: bad password for {Userid}", uid);
+        var result = await _signInManager.CheckPasswordSignInAsync(user, req.Password, false);
+        if (!result.Succeeded)
             return Unauthorized(new { message = "Invalid credentials" });
-        }
 
-        _logger.LogInformation("Login successful for {Userid}", uid);
+        // Generate JWT
+        var claims = new[]
+        {
+            new Claim(JwtRegisteredClaimNames.Sub, user.Id),
+            new Claim(JwtRegisteredClaimNames.UniqueName, user.UserName ?? ""),
+            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+        };
+
+        var jwtKey = _configuration["Jwt:Key"] ?? throw new InvalidOperationException("JWT Key is not configured");
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
+        var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
+        var expires = DateTime.UtcNow.AddDays(7);
+
+        var token = new JwtSecurityToken(
+            issuer: _configuration["Jwt:Issuer"],
+            audience: _configuration["Jwt:Audience"],
+            claims: claims,
+            expires: expires,
+            signingCredentials: creds
+        );
+
+        var jwt = new JwtSecurityTokenHandler().WriteToken(token);
 
         return Ok(new
         {
             ok = true,
+            token = jwt,
+            expires,
             user = new
             {
-                cscid = user.CscId,
-                loginid = user.LoginId,
-                mobileno = user.MobileNo,
-                isfirsttimeuser = user.IsFirstTimeUser,
-                isactive = user.IsActive
+                id = user.Id,
+                username = user.UserName,
+                email = user.Email,
+                phone = user.PhoneNumber
             }
         });
     }
 
+    [HttpPost("forgot-password")]
+    public async Task<IActionResult> ForgotPassword([FromBody] LoginRequest req)
+    {
+        if (!ModelState.IsValid)
+            return BadRequest(ModelState);
 
+        var user = await _userManager.FindByNameAsync(req.UserName.Trim());
+        if (user == null)
+            return NotFound(new { message = "User not found" });
 
+        var token = await _userManager.GeneratePasswordResetTokenAsync(user);
+        // In a real app, you would email this token to the user. Here, we return it for demo/testing.
+        // You can also return a success message only, and send the token via email/SMS.
+        return Ok(new { ok = true, resetToken = token, userId = user.Id });
+    }
+
+    [HttpPost("reset-password")]
+    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest req)
+    {
+        if (!ModelState.IsValid)
+            return BadRequest(ModelState);
+
+        var user = await _userManager.FindByIdAsync(req.UserId);
+        if (user == null)
+            return NotFound(new { message = "User not found" });
+
+        var result = await _userManager.ResetPasswordAsync(user, req.Token, req.NewPassword);
+        if (result.Succeeded)
+            return Ok(new { ok = true });
+        else
+            return BadRequest(result.Errors);
+    }
 }

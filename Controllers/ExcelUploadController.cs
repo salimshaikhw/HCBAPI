@@ -1,9 +1,10 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Panjab_HCB.DTOs;
 using Panjab_HCB.Services;
 
 namespace Panjab_HCB.Controllers;
-
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 public class ExcelUploadController : ControllerBase

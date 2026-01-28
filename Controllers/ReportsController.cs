@@ -1,11 +1,13 @@
+using ClosedXML.Excel;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Panjab_HCB.Data;
 using Panjab_HCB.Models;
-using ClosedXML.Excel;
 
 namespace Panjab_HCB.Controllers
 {
+    [Authorize]
     [Route("api/[controller]")]
     [ApiController]
     public class ReportsController : ControllerBase

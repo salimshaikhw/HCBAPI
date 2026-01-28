@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Panjab_HCB.Data;
@@ -5,7 +6,7 @@ using Panjab_HCB.DTOs;
 using Panjab_HCB.Models;
 
 namespace Panjab_HCB.Controllers;
-
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 public class ConstituenciesController : ControllerBase
