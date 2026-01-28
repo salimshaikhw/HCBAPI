@@ -16,6 +16,7 @@ public partial class Center
     [MaxLength(500)]
     public string? Address { get; set; }
     public Guid Townid { get; set; }
+    public Boolean is_active { get; set; }
 
     // Navigation property for many-to-many relationship with Towns
     public virtual ICollection<TownCscMapping>? TownCscMappings { get; set; }

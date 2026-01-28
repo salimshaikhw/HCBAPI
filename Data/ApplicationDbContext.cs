@@ -46,7 +46,7 @@ public partial class ApplicationDbContext : DbContext
 
     public virtual DbSet<TownCscMapping> TownCscMappings { get; set; }
     public virtual DbSet<CscLogin> CscLogins { get; set; } = default!;
-    
+
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
         if (!optionsBuilder.IsConfigured)
@@ -157,7 +157,8 @@ public partial class ApplicationDbContext : DbContext
                 .HasMaxLength(50)
                 .HasColumnName("name");
             entity.Property(e => e.Townid).HasColumnName("townid");
-            
+            entity.Property(e => e.is_active);
+
             // Ignore the collection navigation property to prevent EF from creating inverse relationships
             entity.Ignore(e => e.TownCscMappings);
         });

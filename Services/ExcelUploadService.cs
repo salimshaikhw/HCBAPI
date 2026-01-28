@@ -22,12 +22,12 @@ public class ExcelUploadService
     {
         var response = new ExcelUploadResponseDto();
         var errors = new ConcurrentBag<ExcelRowErrorDto>();
-        
+
         try
         {
             using var workbook = new XLWorkbook(fileStream);
             var worksheet = workbook.Worksheets.FirstOrDefault();
-            
+
             if (worksheet == null)
             {
                 response.Success = false;
@@ -60,7 +60,7 @@ public class ExcelUploadService
             // Process data in batches sequentially (each batch uses its own DbContext)
             var batchSize = 1000;
             var batches = new List<List<int>>();
-            
+
             for (int i = 2; i <= totalRows; i += batchSize)
             {
                 var batch = new List<int>();
@@ -130,9 +130,9 @@ public class ExcelUploadService
 
     private (bool isValid, string message) ValidateRequiredColumns(Dictionary<string, int> columnMap)
     {
-        var requiredColumns = new[] 
-        { 
-            "zone", "district", "ac name", "ac no", "booth no", 
+        var requiredColumns = new[]
+        {
+            "zone", "district", "ac name", "ac no", "booth no",
             "booth locality", "village/ward name", "csc id"
         };
 
@@ -147,24 +147,33 @@ public class ExcelUploadService
     }
 
     private async Task ProcessBatchAsync(
-        List<int> rowNumbers, 
-        IXLWorksheet worksheet, 
+        List<int> rowNumbers,
+        IXLWorksheet worksheet,
         Dictionary<string, int> columnMap,
         ConcurrentBag<ExcelRowErrorDto> errors)
     {
         // Create a new scope for this batch to get a fresh DbContext
         using var scope = _serviceScopeFactory.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        
+
         // Load existing data from database
         var existingZones = await context.Zones.ToDictionaryAsync(z => z.Name.ToLower(), z => z);
         var existingDistricts = await context.Districts.ToDictionaryAsync(d => $"{d.Name.ToLower()}_{d.Zoneid}", d => d);
         var existingConstituencies = await context.Constituencies.ToDictionaryAsync(c => c.Number, c => c);
         var existingBooths = await context.Booths.ToDictionaryAsync(b => $"{b.Number}_{b.Constituencynumber}", b => b);
         var existingTowns = await context.Towns.ToDictionaryAsync(t => $"{t.Name.ToLower()}_{t.Constituencynumber}", t => t);
+        /*    var existingCenters = await context.Centers
+                .Where(c => c.CenterUid != null)
+                .ToDictionaryAsync(c => c.CenterUid!.ToLower(), c => c); */
         var existingCenters = await context.Centers
-            .Where(c => c.CenterUid != null)
-            .ToDictionaryAsync(c => c.CenterUid!.ToLower(), c => c);
+        .Where(c => c.CenterUid != null)
+        .GroupBy(c => c.CenterUid)
+        .Select(g =>
+            g.OrderByDescending(x => x.is_active)   // pick active first
+             .ThenBy(x => x.Id)                     // fallback tie-breaker
+             .First()
+        )
+        .ToDictionaryAsync(c => c.CenterUid!.ToLower(), c => c);
         var existingMappings = await context.TownCscMappings
             .AsNoTracking()
             .Select(m => new { m.Id, m.Townid, m.Cscid })
@@ -397,15 +406,24 @@ public class ExcelUploadService
                         : rowData.GetValueOrDefault("kiosk address village", "");
 
                     Guid centerId;
+
+
                     lock (centerLock)
                     {
-                        if (existingCenters.TryGetValue(centerKey, out var existingCenter))
+
+
+                        if (existingCenters.TryGetValue(centerKey, out var existingCenter) && existingMappings.TryGetValue($"{townId}_{existingCenter.Id}", out var existingMapping) && existingCenter != null)
                         {
                             // Update existing Center (no longer set Townid directly)
+
                             existingCenter.Name = "";
                             existingCenter.Address = address;
+                            existingCenter.is_active = true;
                             centersToUpsert.Add(existingCenter);
                             centerId = existingCenter.Id;
+
+
+
                         }
                         else
                         {
@@ -417,7 +435,10 @@ public class ExcelUploadService
                                 CenterUid = centerUid,
                                 Name = "",
                                 Address = address,
-                                Townid = Guid.Empty // Will use mapping table instead
+                                Townid = Guid.Empty,
+                                is_active = true
+
+                                // Will use mapping table instead
                             };
                             centersToUpsert.Add(newCenter);
                             existingCenters[centerKey] = newCenter;
@@ -440,6 +461,7 @@ public class ExcelUploadService
                             existingMappings[mappingKey] = newMapping;
                         }
                     }
+
                 }
                 catch (Exception ex)
                 {
@@ -476,11 +498,11 @@ public class ExcelUploadService
 
                 // Upsert districts
                 var uniqueDistricts = districtsToUpsert.GroupBy(d => $"{d.Name.ToLower()}_{d.Zoneid}").Select(g => g.First()).ToList();
-                
+
                 // Get current max district count to generate sequential district_id
                 var currentDistrictCount = await context.Districts.CountAsync();
                 var districtIdCounter = currentDistrictCount + 1;
-                
+
                 foreach (var district in uniqueDistricts)
                 {
                     if (context.Entry(district).State == Microsoft.EntityFrameworkCore.EntityState.Detached)
@@ -572,7 +594,7 @@ public class ExcelUploadService
                     .GroupBy(m => $"{m.Townid}_{m.Cscid}")
                     .Select(g => g.First())
                     .ToList();
-                
+
                 foreach (var mapping in uniqueMappings)
                 {
                     context.TownCscMappings.Add(mapping);
@@ -584,13 +606,13 @@ public class ExcelUploadService
             catch (Exception ex)
             {
                 await transaction.RollbackAsync();
-                
+
                 var innerException = ex.InnerException?.Message ?? ex.Message;
                 _logger.LogError(ex, $"Error saving batch to database. Inner exception: {innerException}");
-                
+
                 // Parse error to identify problematic column
                 var errorMessage = ParseDatabaseError(innerException);
-                
+
                 // Add all rows in this batch to errors with the database error
                 foreach (var rowNum in rowNumbers)
                 {
@@ -751,7 +773,7 @@ public class ExcelUploadService
                 var columnName = columnPattern.Groups[1].Value;
                 return $"Database error: Value too long for column '{columnName}'. Please check the data length for this field.";
             }
-            
+
             // Check for specific character varying length
             var lengthPattern = System.Text.RegularExpressions.Regex.Match(errorMessage, @"character varying\((\d+)\)");
             if (lengthPattern.Success)
@@ -759,20 +781,20 @@ public class ExcelUploadService
                 var maxLength = lengthPattern.Groups[1].Value;
                 return $"Database error: Value exceeds maximum length of {maxLength} characters. Please check Zone, District, AC Name, Booth Locality, or Village/Ward Name fields.";
             }
-            
+
             return "Database error: One or more fields exceed the maximum allowed length. Common limits: 50 characters for most names, 500 for addresses.";
         }
-        
+
         if (errorMessage.Contains("23505") || errorMessage.Contains("duplicate key"))
         {
             return "Database error: Duplicate entry found. This record already exists.";
         }
-        
+
         if (errorMessage.Contains("23503") || errorMessage.Contains("foreign key"))
         {
             return "Database error: Referenced record not found. Please ensure all related data exists.";
         }
-        
+
         if (errorMessage.Contains("23502") || errorMessage.Contains("not null"))
         {
             var columnPattern = System.Text.RegularExpressions.Regex.Match(errorMessage, @"column ""(\w+)""");
@@ -783,7 +805,7 @@ public class ExcelUploadService
             }
             return "Database error: A required field is missing.";
         }
-        
+
         return $"Database error: {errorMessage}";
     }
 
@@ -811,7 +833,7 @@ public class ExcelUploadService
         {
             worksheet.Cell(row, 1).Value = error.RowNumber;
             worksheet.Cell(row, 2).Value = error.ErrorMessage;
-            
+
             // Extract column name from error message if possible
             var errorColumn = ExtractColumnNameFromError(error.ErrorMessage);
             worksheet.Cell(row, 3).Value = errorColumn;

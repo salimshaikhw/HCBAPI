@@ -167,6 +167,12 @@ public class KaryakartaController : ControllerBase
         _logger.LogInformation("Karyakartum with email {Email} not found, returning all towns for constituency: {ConstituencyNumber}", email, constituencyNumber);
         totolTowns = await _context.Towns
                 .Where(t => t.Constituencynumber == constituencyNumber)
+                  .Where(t =>
+            _context.TownCscMappings.Any(tcm =>
+                tcm.Townid == t.Id &&
+                _context.Centers.Any(c => c.Id == tcm.Cscid && c.is_active)
+            )
+        )
                 .Select(t => new TownDto
                 {
                     Id = t.Id,
